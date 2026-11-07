@@ -130,7 +130,7 @@ All read-only — this server cannot create, edit, or delete anything. Every too
 
 `list_notes` and `search_notes` return short summaries so they don't fill up your assistant's context. Pass `include_body` for the full notes, or read one with `get_note` or `export_note`.
 
-Anything marked **Exclude from AI** is left out completely: notes, tasks and canvases, and whole folders with everything inside them, including subfolders. They're missing from every list, search and graph, and reading one directly says it wasn't found. Tag lists skip tags only they use. Note counts and storage totals still include them, and a visible item can still contain a bare id pointing at one.
+Anything marked **Exclude from AI** is left out completely: notes, tasks and canvases, and whole folders with everything inside them, including subfolders. A task linked to an excluded note is left out too. They're missing from every list, search and graph, and reading one directly says it wasn't found. Tag lists skip tags only they use. Note counts and storage totals still include them, and a visible item can still contain a bare id pointing at one.
 
 Vault notes are never accessible here — they're end-to-end encrypted client-side, so no server (including this one) can read them. Zero-Knowledge accounts can't use this server: their content is encrypted on their own devices, so every content tool answers "not available for Zero-Knowledge accounts" (use the app or the `quillink` CLI). Organization tools 404 for a caller who isn't on a Team-plan organization.
 
