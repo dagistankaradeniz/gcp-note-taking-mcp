@@ -124,6 +124,16 @@ def search_notes(
 
 
 @mcp.tool()
+def find_by_id(item_id: str) -> dict[str, Any]:
+    """What an id refers to, when its kind isn't known: returns `kind`
+    (note, canvas, task or folder), `id` and `title`. `title` is null for a
+    Zero-Knowledge account. Only active items are found, and only kinds
+    this credential can read; anything else is a 404. Follow up with
+    get_note, get_canvas, get_task or get_folder for the full item."""
+    return _content_client().get(f"/lookup/{item_id}")
+
+
+@mcp.tool()
 def get_note_stats() -> dict[str, Any]:
     """Aggregate stats: total active notes, total storage bytes used,
     pinned-note count, and a created-at histogram by day."""

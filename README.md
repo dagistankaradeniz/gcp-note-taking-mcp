@@ -99,6 +99,7 @@ All read-only — this server cannot create, edit, or delete anything.
 | `list_notes` | List notes, filterable by folder, status, tags (any, or all with `tag_match`), pinned |
 | `get_note` | Get a single note by id |
 | `search_notes` | Full-text search over title + body, optionally within tags |
+| `find_by_id` | What an id refers to: a note, canvas, task or folder |
 | `get_note_stats` | Note count, storage used, pinned count |
 | `get_note_backlinks` | Notes that link to a given note |
 | `get_related_notes` | Tag/link-similarity "you might want to link these" suggestions for a note (Pro plan) |
