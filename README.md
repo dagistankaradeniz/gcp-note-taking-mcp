@@ -45,11 +45,11 @@ Two options:
 
 Opens the sign-in page in your browser with the code filled in; approve it there. Over SSH, or with `--no-browser` / `QUILLINK_NO_BROWSER=1`, it only prints the link and code. The token is stored in your OS keyring (or `~/.config/quillink-mcp/credential` as a fallback).
 
-Requires a registered OAuth client id for this tool -- if `login` fails with an "Unknown client_id" error, set `QUILLINK_CLIENT_ID` to a registered client id (see Configuration below), or use a PAT instead.
+Run `quillink-mcp status` at any time to check the sign-in: it shows the account, plan and any missing scopes. `quillink-mcp logout` revokes the login and forgets it.
 
 **Option B — Personal Access Token:**
 
-Create one in Quillink under **Settings → Developer → Tokens** (scopes: `notes:read`, `tasks:read`, `canvases:read`, `folders:read`, `tags:read`, `organizations:read`), then set it as an environment variable:
+Create one in Quillink under **Settings → Developer → Tokens** (scopes: `notes:read`, `attachments:read`, `tasks:read`, `canvases:read`, `folders:read`, `tags:read`, `organizations:read`), then set it as an environment variable:
 
 ```bash
 export QUILLINK_TOKEN=qlk_pat_...
@@ -92,14 +92,16 @@ Any client that can launch a local stdio MCP server works the same way: point it
 
 ## Tools
 
-All read-only — this server cannot create, edit, or delete anything.
+All read-only — this server cannot create, edit, or delete anything. Every tool is marked read-only for MCP clients, so you can allow them without a prompt if your client supports that.
 
 | Tool | Description |
 |---|---|
-| `list_notes` | List notes, filterable by folder, status, tags (any, or all with `tag_match`), pinned |
+| `search` | Search notes, tasks and canvases at once |
+| `list_notes` | List notes as short summaries, filterable by folder, status, tags (any, or all with `tag_match`), pinned |
 | `get_note` | Get a single note by id |
-| `search_notes` | Full-text search over title + body, optionally within tags |
+| `search_notes` | Full-text note search over title + body, optionally within tags |
 | `find_by_id` | What an id refers to: a note, canvas, task or folder |
+| `find_notes_by_source` | Notes clipped from a given web page |
 | `get_note_stats` | Note count, storage used, pinned count |
 | `get_note_backlinks` | Notes that link to a given note |
 | `get_related_notes` | Tag/link-similarity "you might want to link these" suggestions for a note (Pro plan) |
@@ -107,23 +109,39 @@ All read-only — this server cannot create, edit, or delete anything.
 | `get_global_note_graph` | Whole-account link graph, paginated (Pro plan) |
 | `get_graph_analysis` | Community detection + centrality ranking over the whole-account graph (Pro plan) |
 | `export_note` | A single note as a standalone Markdown file |
-| `export_notes` | Bulk export of active notes as NDJSON or concatenated Markdown, for backups/scripting |
+| `export_notes` | Bulk export of active notes as NDJSON or concatenated Markdown (200 by default, at most 5000) |
 | `list_attachments` | List a note's file attachments |
 | `get_attachment_download_url` | A short-lived signed URL to download one attachment's file bytes |
 | `list_note_recipients` | Who a note has been shared with |
 | `list_shared_notes` | Notes shared with you by others |
-| `list_tasks` | List tasks, by status, due-date window, or shared with you |
+| `list_tasks` | List tasks, by status, due-date window, category, or shared with you |
 | `get_task` | Get a single task by id |
+| `get_due_tasks` | Tasks that need attention now, as behind the app's notification badge |
+| `list_task_categories` | List task categories |
 | `list_canvases` | List canvases (without their elements), filterable like notes |
 | `get_canvas` | Get a single canvas with its elements as JSON |
 | `list_folders` | List folders |
 | `get_folder` | Get a single folder by id |
 | `list_tags` | List all tags in use |
 | `list_tag_counts` | Every tag with how many notes and canvases carry it |
+| `get_account_status` | The signed-in account: email, plan, credential type, scopes |
 | `get_organization` | Your Team-plan organization's name, plan tier, seats, alerts |
 | `list_organization_members` | Your organization's members (plain members see only their own entry) |
 
+`list_notes` and `search_notes` return short summaries so they don't fill up your assistant's context. Pass `include_body` for the full notes, or read one with `get_note` or `export_note`.
+
 Vault notes are never accessible here — they're end-to-end encrypted client-side, so no server (including this one) can read them. Zero-Knowledge accounts can't use this server: their content is encrypted on their own devices, so every content tool answers "not available for Zero-Knowledge accounts" (use the app or the `quillink` CLI). Organization tools 404 for a caller who isn't on a Team-plan organization.
+
+## Prompts
+
+Ready-made requests you can pick in clients that show MCP prompts:
+
+| Prompt | What it does |
+|---|---|
+| `weekly_review` | What's due and what changed in your notes lately |
+| `research_topic` | Pulls together everything you've saved on a topic |
+| `find_connections` | Suggests how a note fits with your other notes |
+| `tidy_tags` | Spots duplicate and rarely used tags |
 
 ## Security notes
 
@@ -139,7 +157,7 @@ Vault notes are never accessible here — they're end-to-end encrypted client-si
 | `QUILLINK_TOKEN` | A Personal Access Token — bypasses OAuth login entirely |
 | `QUILLINK_API_BASE` | Override the API base URL (default: production) |
 | `QUILLINK_CLIENT_ID` | Override the OAuth client id used by `login` |
-| `QUILLINK_WORKSPACE` | Use a named workspace's api-base/client-id/credential instead (see below) |
+| `QUILLINK_WORKSPACE` | Use a named workspace's api-base/client-id/credential instead (see below). An unknown name is an error, never a fallback to production |
 
 ## Workspaces (multiple environments/accounts)
 

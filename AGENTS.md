@@ -3,7 +3,7 @@
 Instructions for **any** agentic coding tool (Claude Code, OpenCode, Codex, Cursor, Gemini CLI, …).
 This is the **canonical** conventions file for this repo. `CLAUDE.md` imports it. Read it fully and follow it before making changes.
 
-**What this repo is:** the Quillink MCP server — a Python [Model Context Protocol](https://modelcontextprotocol.io) server exposing **read-only** access to notes/folders/tags via the `/v1` API defined in `gcp-note-taking-backend`. Ships as a stdio server, built and run locally from source (not published to PyPI). Contains no server or infra code of its own; it's a client of the API Access layer, same as the CLI and web frontend.
+**What this repo is:** the Quillink MCP server — a Python [Model Context Protocol](https://modelcontextprotocol.io) server exposing **read-only** access to notes, tasks, canvases, folders and tags via the `/v1` API defined in `gcp-note-taking-backend`. Ships as a stdio server, built and run locally from source (not published to PyPI). Contains no server or infra code of its own; it's a client of the API Access layer, same as the CLI and web frontend.
 
 **Source of truth:** Confluence space **GNTA**, "API Access" page (shared auth/rate-limiting/versioning — read this first). If code and docs diverge, stop and flag it rather than guessing.
 
@@ -18,8 +18,8 @@ This is the **canonical** conventions file for this repo. `CLAUDE.md` imports it
 
 ```
 src/quillink_mcp/
-  __main__.py    CLI entrypoint: `login`/`logout` subcommands, or run the server with no args
-  server.py       Tool registration (MCPServer) -- one @mcp.tool() per /v1 read endpoint
+  __main__.py    CLI entrypoint: `login`/`logout`/`status` subcommands, or run the server with no args
+  server.py       Tool registration (MCPServer) -- one @_read_tool() per /v1 read endpoint
   client.py       Thin /v1 HTTP client (bearer auth, RFC 7807 error surfacing)
   auth.py         PAT (QUILLINK_TOKEN) + OAuth device-grant login, OS keyring + file fallback
 pyproject.toml
@@ -31,12 +31,12 @@ README.md         Also the source for the web Developer > MCP page's copy -- kee
 - Format & lint with **ruff**; type-check with **mypy**. Both must pass in CI.
 - Full type hints everywhere; mirror `gcp-note-taking-cli`'s Go conventions in spirit (thin entrypoint, logic in dedicated modules).
 - `snake_case` for functions/vars/modules.
-- Every new tool in `server.py` must be **read-only** — no `POST`/`PUT`/`DELETE` calls to `/v1`. If a write tool is ever wanted, that's a deliberate, separately-scoped decision (see README's "no write tools" note), not an incremental addition.
+- Every new tool in `server.py` must be **read-only** (`@_read_tool()`, ids through `_segment()`) — no `POST`/`PUT`/`DELETE` calls to `/v1`. If a write tool is ever wanted, that's a deliberate, separately-scoped decision (see README's "no write tools" note), not an incremental addition.
 
 ## Domain conventions (must stay consistent)
 
 - All `/v1` requests carry a bearer credential (PAT or OAuth device-grant token) — never a Firebase ID token. See `gcp-note-taking-backend` AGENTS.md for how these are verified server-side.
-- `/v1` errors are RFC 7807 Problem Details (`{"detail": ...}` at minimum) — `client.py`'s `_request` extracts `detail` for tool-call error messages; keep that path working if you touch error handling.
+- `/v1` errors are RFC 7807 Problem Details (`{"detail": ...}` at minimum) — `client.py`'s `_request` extracts `detail` for tool-call error messages; keep that path working if you touch error handling. Raise `QuillinkError` for anything the agent should read: the SDK hides any other exception's text.
 - Keep `client.py` in lockstep with `gcp-note-taking-backend`'s `app/routers/v1_*.py` — if a `/v1` endpoint's shape changes, update the corresponding tool in `server.py` in the same change.
 - `README.md` is mirrored (not imported) into `gcp-note-taking-frontend`'s `src/components/settings/McpDocsSection.tsx` Developer page tab — update both when install/auth/config instructions change.
 
@@ -48,7 +48,7 @@ README.md         Also the source for the web Developer > MCP page's copy -- kee
 ## Before you open a PR
 
 - `ruff check . && ruff format --check . && mypy src` all pass.
-- If you touched `server.py`'s tool set, update the tool reference table in `README.md` and in `McpDocsSection.tsx` (frontend repo) to match.
+- If you touched `server.py`'s tool set, update the tool reference table in `README.md` and in `McpDocsSection.tsx` (frontend repo), and the tool count in `ci.yml`, to match.
 
 ---
 

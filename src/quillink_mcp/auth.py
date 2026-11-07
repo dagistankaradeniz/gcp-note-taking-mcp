@@ -34,16 +34,22 @@ from urllib.parse import urlparse
 import httpx
 import keyring
 from keyring.errors import KeyringError
+from mcp.server.mcpserver.exceptions import ToolError
+
+
+class QuillinkError(ToolError):
+    """A failure the user or agent should read. It has to be a ToolError:
+    the MCP SDK replaces any other exception's text with a generic message,
+    which would hide reasons like the Zero-Knowledge refusal."""
+
 
 KEYRING_SERVICE = "quillink-mcp"
 KEYRING_USER = "default"
 
-# v1's client_id registration is a manual, per-environment admin step (see
-# app/routers/oauth.py's get_client / POST /api/admin/oauth-clients) -- the
-# same placeholder-until-registered state gcp-note-taking-cli's own
-# CLIClientID is in. Override with QUILLINK_CLIENT_ID once a real client
-# is registered for this tool.
-DEFAULT_CLIENT_ID = "REPLACE_WITH_REGISTERED_CLIENT_ID"
+# A first-party client, defined in the backend's FIRST_PARTY_CLIENTS (see
+# app/services/oauth_device.py), so it works on every environment with no
+# registration step. SCOPES below must stay within its allowed_scopes.
+DEFAULT_CLIENT_ID = "quillink-mcp"
 DEFAULT_API_BASE = "https://note-taking-app-prod.web.app"
 
 # Read-only: no notes:write/folders:write/tags:write/organizations:write,
@@ -51,6 +57,7 @@ DEFAULT_API_BASE = "https://note-taking-app-prod.web.app"
 # trash/invite/role-change tools).
 SCOPES = [
     "notes:read",
+    "attachments:read",
     "tasks:read",
     "canvases:read",
     "folders:read",
@@ -86,7 +93,15 @@ def _workspace() -> dict[str, Any] | None:
     name = workspace_name()
     if not name:
         return None
-    return _load_workspace_registry()["workspaces"].get(name)
+    workspace = _load_workspace_registry()["workspaces"].get(name)
+    if workspace is None:
+        # Falling back to the default here would quietly point a server
+        # meant for one environment at production.
+        raise QuillinkError(
+            f"Unknown workspace {name!r} in QUILLINK_WORKSPACE. "
+            f"Add it with `quillink workspace add {name}`."
+        )
+    return workspace
 
 
 def _require_https(base: str) -> str:
@@ -98,7 +113,7 @@ def _require_https(base: str) -> str:
         return base
     if parsed.scheme == "http" and parsed.hostname in ("localhost", "127.0.0.1", "::1"):
         return base
-    raise RuntimeError(
+    raise QuillinkError(
         f"Refusing to use API base {base!r}: it must use https "
         "(http is only allowed for localhost)."
     )
@@ -156,9 +171,10 @@ def load_token() -> str | None:
     """Resolution order: QUILLINK_TOKEN env var (a PAT, for quick/CI use)
     -> OS keyring (scoped to QUILLINK_WORKSPACE, if set) -> credential
     file -> None (caller should run login())."""
-    env_token = os.environ.get("QUILLINK_TOKEN")
-    if env_token:
-        return env_token
+    return os.environ.get("QUILLINK_TOKEN") or _stored_token()
+
+
+def _stored_token() -> str | None:
     try:
         token = keyring.get_password(KEYRING_SERVICE, _keyring_user())
         if token:
@@ -179,6 +195,38 @@ def delete_token() -> None:
     path = _credential_file()
     if path.exists():
         path.unlink()
+
+
+def logout() -> bool:
+    """Revokes the stored login on the server, then forgets it, so signing
+    out actually kills the token. A QUILLINK_TOKEN PAT is left alone: it
+    isn't this tool's to revoke. False if the server couldn't be told."""
+    revoked = True
+    token = _stored_token()
+    if token:
+        try:
+            resp = httpx.post(
+                f"{api_base()}/v1/auth/revoke",
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=30.0,
+            )
+            # 401: the token was already expired or revoked.
+            revoked = resp.is_success or resp.status_code == 401
+        except (httpx.HTTPError, QuillinkError):
+            revoked = False
+    delete_token()
+    return revoked
+
+
+def error_detail(resp: httpx.Response) -> str:
+    """The API's own message for a failed response: `detail` from RFC 7807
+    bodies, `error` from the rate limiter, else the status line."""
+    try:
+        body = resp.json()
+    except ValueError:
+        body = None
+    message = (body.get("detail") or body.get("error")) if isinstance(body, dict) else None
+    return str(message) if message else f"{resp.status_code} {resp.reason_phrase}"
 
 
 def _browser_available() -> bool:
@@ -210,7 +258,8 @@ def device_login(open_browser: bool = False) -> str:
             "/api/oauth/device/code",
             json={"client_id": client_id(), "scope": SCOPES},
         )
-        code_resp.raise_for_status()
+        if not code_resp.is_success:
+            raise QuillinkError(f"Device login failed: {error_detail(code_resp)}")
         code = code_resp.json()
 
         print(
@@ -232,35 +281,40 @@ def device_login(open_browser: bool = False) -> str:
 
         while time.time() < deadline:
             time.sleep(interval)
-            token_resp = client.post(
-                "/api/oauth/device/token",
-                json={
-                    "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
-                    "device_code": code["device_code"],
-                    "client_id": client_id(),
-                },
-            )
+            try:
+                token_resp = client.post(
+                    "/api/oauth/device/token",
+                    json={
+                        "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+                        "device_code": code["device_code"],
+                        "client_id": client_id(),
+                    },
+                )
+            except httpx.TransportError:
+                continue  # A network blip shouldn't cost the pending approval.
             if token_resp.status_code == 200:
                 token = token_resp.json()["access_token"]
                 save_token(token)
                 return token
 
-            detail = token_resp.json().get("detail", "")
+            detail = error_detail(token_resp)
             if detail == "authorization_pending":
                 continue
             if detail == "slow_down":
                 interval += 5
                 continue
             if detail == "access_denied":
-                raise RuntimeError("Login denied in the browser.")
-            raise RuntimeError(f"Device login failed: {detail or token_resp.text}")
+                raise QuillinkError("Login denied in the browser.")
+            raise QuillinkError(f"Device login failed: {detail}")
 
-    raise RuntimeError("Device code expired before login was confirmed.")
+    raise QuillinkError("Device code expired before login was confirmed.")
 
 
 def require_token() -> str:
+    """Never starts a login itself: the server runs under an MCP client
+    that hides stderr, so a device code printed here would go unseen while
+    the tool call hung until it expired."""
     token = load_token()
     if token:
         return token
-    print("Not logged in -- starting device login.", file=sys.stderr)
-    return device_login()
+    raise QuillinkError("Not signed in. Run `quillink-mcp login`, or set QUILLINK_TOKEN.")

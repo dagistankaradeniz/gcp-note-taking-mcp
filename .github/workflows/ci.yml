@@ -13,13 +13,18 @@ jobs:
   lint-and-typecheck:
     name: Lint, Format & Type Check
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Oldest supported, and what a current Homebrew install gives you.
+        python-version: ["3.11", "3.14"]
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python-version }}
 
       - name: Install
         run: |
@@ -43,7 +48,11 @@ jobs:
 
           async def main():
               tools = await mcp.list_tools()
-              assert len(tools) == 25, f'expected 25 tools, got {len(tools)}'
+              assert len(tools) == 31, f'expected 31 tools, got {len(tools)}'
+              writable = [t.name for t in tools if not t.annotations.read_only_hint]
+              assert not writable, f'not marked read-only: {writable}'
+              prompts = await mcp.list_prompts()
+              assert len(prompts) == 4, f'expected 4 prompts, got {len(prompts)}'
               print(f'{len(tools)} tools registered OK')
 
           asyncio.run(main())
@@ -53,13 +62,13 @@ jobs:
     name: Dependency License Check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
 
-      - run: pip install -e . pip-licenses
+      - run: pip install -e . pip-licenses pip-audit
 
       # AGPL/SSPL/GPL cannot legally be shipped in this SaaS's clients
       # (see AGENTS.md, "Open Source License & Dependency Compliance") --
@@ -67,3 +76,6 @@ jobs:
       - name: Fail on disallowed licenses
         run: |
           pip-licenses --fail-on="GNU Affero General Public License v3;GNU Affero General Public License v3 or later (AGPLv3+);Server Side Public License;GNU General Public License v2;GNU General Public License v2 or later (GPLv2+);GNU General Public License v3;GNU General Public License v3 or later (GPLv3+)"
+
+      - name: Audit dependencies
+        run: pip-audit --skip-editable

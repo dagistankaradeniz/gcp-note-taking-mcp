@@ -8,39 +8,50 @@ from typing import Any
 
 import httpx
 
-from . import auth
+from . import __version__, auth
+from .auth import QuillinkError
 
 
 class QuillinkClient:
     def __init__(self) -> None:
         self._base = auth.api_base()
-        self._token = auth.require_token()
+        # One client for the life of the server, so tool calls after the
+        # first reuse the TLS connection. Tools run on worker threads;
+        # httpx.Client is safe to share between them. The read timeout
+        # leaves room for a cold backend start and a large export.
+        self._http = httpx.Client(
+            base_url=self._base,
+            headers={
+                "Authorization": f"Bearer {auth.require_token()}",
+                "User-Agent": f"quillink-mcp/{__version__}",
+            },
+            timeout=httpx.Timeout(60.0, connect=10.0),
+        )
 
     def _do_request(
         self, method: str, path: str, params: dict[str, Any] | None = None
     ) -> httpx.Response:
         params = {k: v for k, v in (params or {}).items() if v is not None}
-        with httpx.Client(base_url=self._base, timeout=30.0) as client:
-            resp = client.request(
-                method,
-                f"/v1{path}",
-                params=params,
-                headers={"Authorization": f"Bearer {self._token}"},
-            )
+        try:
+            resp = self._http.request(method, f"/v1{path}", params=params)
+        except httpx.TimeoutException as exc:
+            raise QuillinkError("Quillink API timed out. Try again shortly.") from exc
+        except httpx.TransportError as exc:
+            raise QuillinkError(f"Could not reach Quillink at {self._base}: {exc}") from exc
         if resp.status_code == 401:
-            raise RuntimeError(
+            raise QuillinkError(
                 "Quillink API rejected the credential (expired or revoked). "
                 "Run `quillink-mcp login` again, or check QUILLINK_TOKEN."
             )
-        if resp.status_code >= 400:
+        if resp.status_code == 429:
+            wait = resp.headers.get("Retry-After")
+            hint = f"Try again in {wait} seconds." if wait else "Try again shortly."
+            raise QuillinkError(f"Quillink rate limit reached. {hint}")
+        if not resp.is_success:
             # Surface the API's own RFC 7807 `detail` (e.g. "Note not
             # found") instead of a generic httpx status-line message --
             # far more useful for an agent deciding what to do next.
-            try:
-                detail = resp.json().get("detail")
-            except ValueError:
-                detail = None
-            raise RuntimeError(detail or f"{resp.status_code} {resp.reason_phrase}")
+            raise QuillinkError(auth.error_detail(resp))
         return resp
 
     def _request(self, method: str, path: str, params: dict[str, Any] | None = None) -> Any:
