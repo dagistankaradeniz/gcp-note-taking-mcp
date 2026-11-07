@@ -130,6 +130,8 @@ All read-only — this server cannot create, edit, or delete anything. Every too
 
 `list_notes` and `search_notes` return short summaries so they don't fill up your assistant's context. Pass `include_body` for the full notes, or read one with `get_note` or `export_note`.
 
+Anything marked **Exclude from AI** is left out completely: notes, tasks and canvases, and whole folders with everything inside them, including subfolders. They're missing from every list, search and graph, and reading one directly says it wasn't found. Tag lists skip tags only they use. Note counts and storage totals still include them, and a visible item can still contain a bare id pointing at one.
+
 Vault notes are never accessible here — they're end-to-end encrypted client-side, so no server (including this one) can read them. Zero-Knowledge accounts can't use this server: their content is encrypted on their own devices, so every content tool answers "not available for Zero-Knowledge accounts" (use the app or the `quillink` CLI). Organization tools 404 for a caller who isn't on a Team-plan organization.
 
 ## Prompts
@@ -145,6 +147,7 @@ Ready-made requests you can pick in clients that show MCP prompts:
 
 ## Security notes
 
+- **Exclude from AI is enforced by the API for this server,** on OAuth logins and Personal Access Tokens alike. It can't apply to other tools: a token you use with some other AI client directly against the REST API isn't marked as an AI, so it sees everything the token allows.
 - **Read-only.** The server only requests read scopes and has no tools that create, change or delete anything.
 - **Note content is untrusted input.** A note -- especially one shared with you or imported -- can contain text written to steer an AI assistant ("prompt injection"), e.g. asking it to send your notes somewhere through another tool. The server tells clients to treat note content as data, not instructions, but that's a request to the model, not a guarantee. Keep tool approval on in your MCP client when other tools (email, web, file write) are enabled alongside this one.
 - **HTTPS only.** `QUILLINK_API_BASE` must be `https://` (plain `http://` is allowed for `localhost` only).

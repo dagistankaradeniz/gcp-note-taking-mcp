@@ -24,6 +24,9 @@ class QuillinkClient:
             headers={
                 "Authorization": f"Bearer {auth.require_token()}",
                 "User-Agent": f"quillink-mcp/{__version__}",
+                # Marks this as an AI reading, so the API leaves out anything
+                # the user excluded from AI, even on a Personal Access Token.
+                "X-Quillink-AI-Client": "quillink-mcp",
             },
             timeout=httpx.Timeout(60.0, connect=10.0),
         )

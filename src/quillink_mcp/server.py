@@ -6,6 +6,10 @@ keeps an AI agent from being able to modify or delete a user's notes or
 organization; see the Developer > MCP page for the plan to add a
 write-scoped opt-in server later.
 
+Anything the user excluded from AI, itself or through its folder, is left
+out by the API for this server (see client.py's AI client header), so it
+looks as if it doesn't exist here.
+
 Vault notes are never reachable here: the /v1 API itself excludes them
 (they're end-to-end encrypted client-side, so the server can't decrypt
 them even if it wanted to). Zero-Knowledge accounts get a clear refusal
@@ -142,7 +146,8 @@ def list_notes(
     notes with no folder; omit it to list across all folders. tags filters
     to notes with any of them, or every one of them with tag_match="all".
     Locked notes are included without a snippet or body. When has_more is
-    true, pass the last note's id as start_after for the next page."""
+    true, pass next_start_after as start_after for the next page, which can
+    be short or even empty."""
     page = _content_client().get(
         "/notes",
         {
@@ -377,8 +382,8 @@ def list_tasks(
     8601, together, at most 92 days apart) keep tasks due in that window.
     category_ids (at most 30, see list_task_categories) keeps tasks in any
     of those categories. sort is "due_at" (default) or "updated_at". When
-    has_more is true, pass the last task's id as start_after for the next
-    page."""
+    has_more is true, pass next_start_after as start_after for the next
+    page, which can be short or even empty."""
     return _content_client().get(
         "/tasks",
         {
@@ -426,7 +431,7 @@ def list_canvases(
 ) -> dict[str, Any]:
     """List the caller's canvases (whiteboards): titles, tags, folders and
     timestamps -- elements are left out; use get_canvas for one canvas's
-    content. Filters work like list_notes."""
+    content. Filters and paging work like list_notes."""
     return _content_client().get(
         "/canvases",
         {
