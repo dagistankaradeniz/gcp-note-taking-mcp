@@ -132,6 +132,8 @@ All read-only — this server cannot create, edit, or delete anything. Every too
 
 Anything marked **Exclude from AI** is left out completely: notes, tasks and canvases, and whole folders with everything inside them, including subfolders. A task linked to an excluded note is left out too. They're missing from every list, search and graph, and reading one directly says it wasn't found. Tag lists skip tags only they use. Note counts and storage totals still include them, and a visible item can still contain a bare id pointing at one.
 
+Text you've protected is masked too, the same as for Quillink's own AI: anything marked sensitive, your custom sensitive terms and your automatic privacy categories read as `[hidden]` in titles, note bodies, snippets, and task and canvas text. Folder names and tags aren't masked.
+
 Vault notes are never accessible here — they're end-to-end encrypted client-side, so no server (including this one) can read them. Zero-Knowledge accounts can't use this server: their content is encrypted on their own devices, so every content tool answers "not available for Zero-Knowledge accounts" (use the app or the `quillink` CLI). Organization tools 404 for a caller who isn't on a Team-plan organization.
 
 ## Prompts
