@@ -36,6 +36,8 @@ import keyring
 from keyring.errors import KeyringError
 from mcp.server.mcpserver.exceptions import ToolError
 
+from . import tls
+
 
 class QuillinkError(ToolError):
     """A failure the user or agent should read. It has to be a ToolError:
@@ -205,10 +207,12 @@ def logout() -> bool:
     token = _stored_token()
     if token:
         try:
+            base = api_base()
             resp = httpx.post(
-                f"{api_base()}/v1/auth/revoke",
+                f"{base}/v1/auth/revoke",
                 headers={"Authorization": f"Bearer {token}"},
                 timeout=30.0,
+                verify=tls.verify_for(base),
             )
             # 401: the token was already expired or revoked.
             revoked = resp.is_success or resp.status_code == 401
@@ -253,7 +257,7 @@ def device_login(open_browser: bool = False) -> str:
     auth.Login exactly (same endpoints, same polling/backoff behavior),
     including opening the sign-in page when open_browser is set."""
     base = api_base()
-    with httpx.Client(base_url=base, timeout=30.0) as client:
+    with httpx.Client(base_url=base, timeout=30.0, verify=tls.verify_for(base)) as client:
         code_resp = client.post(
             "/api/oauth/device/code",
             json={"client_id": client_id(), "scope": SCOPES},

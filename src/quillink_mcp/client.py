@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 
-from . import __version__, auth
+from . import __version__, auth, tls
 from .auth import QuillinkError
 
 
@@ -29,6 +29,7 @@ class QuillinkClient:
                 "X-Quillink-AI-Client": "quillink-mcp",
             },
             timeout=httpx.Timeout(60.0, connect=10.0),
+            verify=tls.verify_for(self._base),
         )
 
     def _do_request(
