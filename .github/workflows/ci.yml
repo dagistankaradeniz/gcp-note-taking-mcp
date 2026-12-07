@@ -68,6 +68,9 @@ jobs:
         with:
           python-version: "3.11"
 
+      # The runner's Python ships an older setuptools (not a dependency of
+      # ours, but pip-audit scans the whole environment): bring it current.
+      - run: python -m pip install --upgrade pip setuptools
       - run: pip install -e . pip-licenses pip-audit
 
       # AGPL/SSPL/GPL cannot legally be shipped in this SaaS's clients
