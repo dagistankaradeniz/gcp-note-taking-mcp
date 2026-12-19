@@ -48,7 +48,7 @@ jobs:
 
           async def main():
               tools = await mcp.list_tools()
-              assert len(tools) == 31, f'expected 31 tools, got {len(tools)}'
+              assert len(tools) == 33, f'expected 33 tools, got {len(tools)}'
               writable = [t.name for t in tools if not t.annotations.read_only_hint]
               assert not writable, f'not marked read-only: {writable}'
               prompts = await mcp.list_prompts()
