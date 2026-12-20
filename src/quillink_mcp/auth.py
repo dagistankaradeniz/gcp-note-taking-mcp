@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
 import time
 import webbrowser
 from pathlib import Path
@@ -152,6 +153,121 @@ def _credential_file() -> Path:
     return Path.home() / ".config" / "quillink-mcp" / "credentials" / name
 
 
+# A login's access token lasts an hour; its refresh token gets the next
+# pair and works once. Refresh a minute early so a call doesn't race expiry.
+REFRESH_EARLY_SECONDS = 60
+
+
+def save_session(token_response: dict[str, Any], client: str) -> str:
+    """Stores a token response from /api/oauth/device/token (access and
+    refresh token, expiry) and returns the access token."""
+    expires_in = token_response.get("expires_in")
+    session = {
+        "access_token": token_response["access_token"],
+        "refresh_token": token_response.get("refresh_token"),
+        "expires_at": int(time.time()) + int(expires_in) if expires_in else None,
+        "client_id": client,
+    }
+    save_token(json.dumps(session))
+    return str(session["access_token"])
+
+
+def stored_session() -> dict[str, Any] | None:
+    """The stored sign-in as {access_token, refresh_token, expires_at,
+    client_id}. A plain stored token (from before refresh tokens) has only
+    access_token."""
+    raw = _stored_token()
+    if not raw:
+        return None
+    if raw.startswith("{"):
+        try:
+            session = json.loads(raw)
+        except json.JSONDecodeError:
+            return None
+        return session if isinstance(session, dict) and session.get("access_token") else None
+    return {"access_token": raw}
+
+
+def _needs_refresh(session: dict[str, Any]) -> bool:
+    expires_at = session.get("expires_at")
+    if not session.get("refresh_token") or not isinstance(expires_at, (int, float)):
+        return False
+    return time.time() + REFRESH_EARLY_SECONDS >= expires_at
+
+
+_refresh_lock = threading.Lock()
+
+
+def refresh_session(stale: dict[str, Any]) -> str:
+    """Swaps the stored refresh token for a new pair and returns the new
+    access token. Tool calls run on worker threads: the lock lets one of
+    them refresh and the rest pick up its result. Another process sharing
+    the sign-in (a second MCP client) may refresh at the same moment; the
+    server refuses the slower one, which then uses the pair already stored."""
+    with _refresh_lock:
+        current = stored_session()
+        if current and current.get("refresh_token") != stale.get("refresh_token"):
+            return str(current["access_token"])  # Another thread got there first.
+        refresh_token = stale.get("refresh_token")
+        if not refresh_token:
+            raise _expired()
+        base = api_base()
+        client = str(stale.get("client_id") or client_id())
+        try:
+            resp = httpx.post(
+                f"{base}/api/oauth/device/token",
+                json={
+                    "grant_type": "refresh_token",
+                    "refresh_token": refresh_token,
+                    "client_id": client,
+                },
+                timeout=30.0,
+                verify=tls.verify_for(base),
+            )
+        except httpx.HTTPError as exc:
+            raise QuillinkError(f"Could not reach Quillink at {base}: {exc}") from exc
+        if resp.is_success:
+            return save_session(resp.json(), client)
+        if resp.status_code < 500:
+            current = stored_session()
+            if (
+                current
+                and current.get("refresh_token")
+                and current.get("refresh_token") != refresh_token
+            ):
+                return str(current["access_token"])
+            raise _expired()
+        raise QuillinkError(f"Could not refresh the sign-in: {error_detail(resp)}")
+
+
+def _expired() -> QuillinkError:
+    return QuillinkError(
+        "Your Quillink sign-in has expired or was revoked. Run `quillink-mcp login` again."
+    )
+
+
+def current_token() -> str | None:
+    """load_token(), with a stored login's access token refreshed first
+    once its hour is up."""
+    env = os.environ.get("QUILLINK_TOKEN")
+    if env:
+        return env
+    session = stored_session()
+    if not session:
+        return None
+    if _needs_refresh(session):
+        return refresh_session(session)
+    return str(session["access_token"])
+
+
+def can_refresh() -> bool:
+    """A stored login (not a QUILLINK_TOKEN) with a refresh token."""
+    if os.environ.get("QUILLINK_TOKEN"):
+        return False
+    session = stored_session()
+    return bool(session and session.get("refresh_token"))
+
+
 def save_token(token: str) -> None:
     try:
         keyring.set_password(KEYRING_SERVICE, _keyring_user(), token)
@@ -173,7 +289,10 @@ def load_token() -> str | None:
     """Resolution order: QUILLINK_TOKEN env var (a PAT, for quick/CI use)
     -> OS keyring (scoped to QUILLINK_WORKSPACE, if set) -> credential
     file -> None (caller should run login())."""
-    return os.environ.get("QUILLINK_TOKEN") or _stored_token()
+    if os.environ.get("QUILLINK_TOKEN"):
+        return os.environ["QUILLINK_TOKEN"]
+    session = stored_session()
+    return str(session["access_token"]) if session else None
 
 
 def _stored_token() -> str | None:
@@ -204,16 +323,27 @@ def logout() -> bool:
     out actually kills the token. A QUILLINK_TOKEN PAT is left alone: it
     isn't this tool's to revoke. False if the server couldn't be told."""
     revoked = True
-    token = _stored_token()
-    if token:
+    session = stored_session()
+    if session:
         try:
             base = api_base()
-            resp = httpx.post(
-                f"{base}/v1/auth/revoke",
-                headers={"Authorization": f"Bearer {token}"},
-                timeout=30.0,
-                verify=tls.verify_for(base),
-            )
+
+            def revoke(token: str) -> httpx.Response:
+                return httpx.post(
+                    f"{base}/v1/auth/revoke",
+                    headers={"Authorization": f"Bearer {token}"},
+                    timeout=30.0,
+                    verify=tls.verify_for(base),
+                )
+
+            resp = revoke(str(session["access_token"]))
+            if resp.status_code == 401 and session.get("refresh_token"):
+                # The hour ran out, but the refresh token would still work:
+                # refresh, then revoke the whole sign-in.
+                try:
+                    resp = revoke(refresh_session(session))
+                except QuillinkError:
+                    pass  # Already expired or revoked.
             # 401: the token was already expired or revoked.
             revoked = resp.is_success or resp.status_code == 401
         except (httpx.HTTPError, QuillinkError):
@@ -297,9 +427,7 @@ def device_login(open_browser: bool = False) -> str:
             except httpx.TransportError:
                 continue  # A network blip shouldn't cost the pending approval.
             if token_resp.status_code == 200:
-                token = token_resp.json()["access_token"]
-                save_token(token)
-                return token
+                return save_session(token_response=token_resp.json(), client=client_id())
 
             detail = error_detail(token_resp)
             if detail == "authorization_pending":
@@ -318,7 +446,7 @@ def require_token() -> str:
     """Never starts a login itself: the server runs under an MCP client
     that hides stderr, so a device code printed here would go unseen while
     the tool call hung until it expired."""
-    token = load_token()
+    token = current_token()
     if token:
         return token
     raise QuillinkError("Not signed in. Run `quillink-mcp login`, or set QUILLINK_TOKEN.")

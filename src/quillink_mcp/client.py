@@ -15,6 +15,7 @@ from .auth import QuillinkError
 class QuillinkClient:
     def __init__(self) -> None:
         self._base = auth.api_base()
+        auth.require_token()  # Fail at startup, not on the first tool call.
         # One client for the life of the server, so tool calls after the
         # first reuse the TLS connection. Tools run on worker threads;
         # httpx.Client is safe to share between them. The read timeout
@@ -22,7 +23,6 @@ class QuillinkClient:
         self._http = httpx.Client(
             base_url=self._base,
             headers={
-                "Authorization": f"Bearer {auth.require_token()}",
                 "User-Agent": f"quillink-mcp/{__version__}",
                 # Marks this as an AI reading, so the API leaves out anything
                 # the user excluded from AI, even on a Personal Access Token.
@@ -36,12 +36,12 @@ class QuillinkClient:
         self, method: str, path: str, params: dict[str, Any] | None = None
     ) -> httpx.Response:
         params = {k: v for k, v in (params or {}).items() if v is not None}
-        try:
-            resp = self._http.request(method, f"/v1{path}", params=params)
-        except httpx.TimeoutException as exc:
-            raise QuillinkError("Quillink API timed out. Try again shortly.") from exc
-        except httpx.TransportError as exc:
-            raise QuillinkError(f"Could not reach Quillink at {self._base}: {exc}") from exc
+        # Read per call: a login's access token is replaced every hour.
+        resp = self._send(method, path, params, auth.require_token())
+        if resp.status_code == 401 and auth.can_refresh():
+            session = auth.stored_session()
+            if session:
+                resp = self._send(method, path, params, auth.refresh_session(session))
         if resp.status_code == 401:
             raise QuillinkError(
                 "Quillink API rejected the credential (expired or revoked). "
@@ -57,6 +57,19 @@ class QuillinkClient:
             # far more useful for an agent deciding what to do next.
             raise QuillinkError(auth.error_detail(resp))
         return resp
+
+    def _send(self, method: str, path: str, params: dict[str, Any], token: str) -> httpx.Response:
+        try:
+            return self._http.request(
+                method,
+                f"/v1{path}",
+                params=params,
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        except httpx.TimeoutException as exc:
+            raise QuillinkError("Quillink API timed out. Try again shortly.") from exc
+        except httpx.TransportError as exc:
+            raise QuillinkError(f"Could not reach Quillink at {self._base}: {exc}") from exc
 
     def _request(self, method: str, path: str, params: dict[str, Any] | None = None) -> Any:
         return self._do_request(method, path, params).json()
