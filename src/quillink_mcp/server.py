@@ -373,7 +373,6 @@ def list_tasks(
     range_end: str | None = None,
     sort: Literal["due_at", "updated_at"] = "due_at",
     category_ids: list[str] | None = None,
-    project_id: str | None = None,
     limit: PageLimit = 50,
     start_after: str | None = None,
 ) -> dict[str, Any]:
@@ -382,8 +381,7 @@ def list_tasks(
     tasks others shared with the caller instead. range_start/range_end (ISO
     8601, together, at most 92 days apart) keep tasks due in that window.
     category_ids (at most 30, see list_task_categories) keeps tasks in any
-    of those categories. project_id (see list_projects) keeps one project's
-    tasks. sort is "due_at" (default) or "updated_at". When
+    of those categories. sort is "due_at" (default) or "updated_at". When
     has_more is true, pass next_start_after as start_after for the next
     page, which can be short or even empty."""
     return _content_client().get(
@@ -395,7 +393,6 @@ def list_tasks(
             "range_end": range_end,
             "sort": sort,
             "category_ids": category_ids,
-            "project_id": project_id,
             "limit": limit,
             "start_after": start_after,
         },
@@ -467,23 +464,6 @@ def list_folders(include_trashed: bool = False) -> dict[str, Any]:
 def get_folder(folder_id: str) -> dict[str, Any]:
     """Get a single folder by id."""
     return _content_client().get(f"/folders/{_segment(folder_id)}")
-
-
-@_read_tool()
-def list_projects() -> dict[str, Any]:
-    """List the caller's projects: folders with a status (planned, active,
-    on_hold, done), goal, start/due dates, milestones and board columns, in
-    each folder's `project`. Plus plan or higher."""
-    return _content_client().get("/projects")
-
-
-@_read_tool()
-def get_project(folder_id: str) -> dict[str, Any]:
-    """Get one project: its folder (with `project`) and the tasks on its
-    board. A task's column is its column_id; a task with none, or with one
-    the board no longer has, sits in the first column that isn't done, or
-    the done column (done: true) when completed."""
-    return _content_client().get(f"/projects/{_segment(folder_id)}")
 
 
 @_read_tool()

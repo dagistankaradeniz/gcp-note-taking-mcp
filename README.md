@@ -114,7 +114,7 @@ All read-only — this server cannot create, edit, or delete anything. Every too
 | `get_attachment_download_url` | A short-lived signed URL to download one attachment's file bytes |
 | `list_note_recipients` | Who a note has been shared with |
 | `list_shared_notes` | Notes shared with you by others |
-| `list_tasks` | List tasks, by status, due-date window, category, project, or shared with you |
+| `list_tasks` | List tasks, by status, due-date window, category, or shared with you |
 | `get_task` | Get a single task by id |
 | `get_due_tasks` | Tasks that need attention now, as behind the app's notification badge |
 | `list_task_categories` | List task categories |
@@ -122,8 +122,6 @@ All read-only — this server cannot create, edit, or delete anything. Every too
 | `get_canvas` | Get a single canvas with its elements as JSON |
 | `list_folders` | List folders |
 | `get_folder` | Get a single folder by id |
-| `list_projects` | List projects: status, goal, dates, milestones, board columns (Plus plan) |
-| `get_project` | One project with the tasks on its board |
 | `list_tags` | List all tags in use |
 | `list_tag_counts` | Every tag with how many notes and canvases carry it |
 | `get_account_status` | The signed-in account: email, plan, credential type, scopes |
