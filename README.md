@@ -20,6 +20,11 @@ path to that binary (e.g. `/Users/you/gcp-note-taking-mcp/.venv/bin/quillink-mcp
 -- MCP clients launch it directly, not through an activated shell, so
 they need the absolute path.
 
+**Python:** 3.11 or newer. For post-quantum protection use a Python built
+with **OpenSSL 3.5 or newer** (for example Homebrew's or python.org's
+current releases); see "Security notes". macOS's built-in
+`/usr/bin/python3` uses LibreSSL, which has no post-quantum key exchange.
+
 **macOS:** if you clone the repo under `~/Documents`, `~/Desktop`, or
 `~/Downloads`, Claude Desktop may fail to launch the server with
 "Server disconnected" -- macOS privacy protection (TCC) blocks its child
@@ -153,6 +158,8 @@ Ready-made requests you can pick in clients that show MCP prompts:
 - **Read-only.** The server only requests read scopes and has no tools that create, change or delete anything.
 - **Note content is untrusted input.** A note -- especially one shared with you or imported -- can contain text written to steer an AI assistant ("prompt injection"), e.g. asking it to send your notes somewhere through another tool. The server tells clients to treat note content as data, not instructions, but that's a request to the model, not a guarantee. Keep tool approval on in your MCP client when other tools (email, web, file write) are enabled alongside this one.
 - **HTTPS only.** `QUILLINK_API_BASE` must be `https://` (plain `http://` is allowed for `localhost` only).
+- **Post-quantum TLS.** Connections to Quillink's own hosts use TLS 1.3 only, and only the hybrid post-quantum key exchanges (`SecP384r1MLKEM1024`, `X25519MLKEM768`) when your Python can select TLS groups (3.15+ with OpenSSL 3.5+). Otherwise TLS 1.3 is still required and OpenSSL picks the exchange. Other hosts (a custom `QUILLINK_API_BASE`) keep httpx's defaults. The rule switches itself off after 2027-12-31, so an old release fails open instead of breaking if the servers change.
+- **Vault and Zero-Knowledge.** Vault content is never reachable and Zero-Knowledge accounts are refused, so this server never asks for a Vault password, passphrase or Secret Key.
 - **Token storage.** The OS keychain, or a `0600` file under `~/.config/quillink-mcp/` when no keychain is available.
 
 ## Configuration (environment variables)
@@ -163,6 +170,7 @@ Ready-made requests you can pick in clients that show MCP prompts:
 | `QUILLINK_API_BASE` | Override the API base URL (default: production) |
 | `QUILLINK_CLIENT_ID` | Override the OAuth client id used by `login` |
 | `QUILLINK_WORKSPACE` | Use a named workspace's api-base/client-id/credential instead (see below). An unknown name is an error, never a fallback to production |
+| `QUILLINK_ALLOW_CLASSICAL_TLS` | `1` turns off the post-quantum TLS rule (development only, e.g. behind a local TLS proxy) |
 
 ## Workspaces (multiple environments/accounts)
 

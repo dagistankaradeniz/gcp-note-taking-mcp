@@ -360,6 +360,10 @@ def error_detail(resp: httpx.Response) -> str:
     except ValueError:
         body = None
     message = (body.get("detail") or body.get("error")) if isinstance(body, dict) else None
+    if resp.status_code == 423 and message == "folder_locked":
+        # An item in a password-locked folder (backend folder_locks.py):
+        # those open only in the app, never through the API.
+        return "This item is in a locked folder. Unlock the folder in the Quillink app to read it."
     return str(message) if message else f"{resp.status_code} {resp.reason_phrase}"
 
 
