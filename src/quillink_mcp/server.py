@@ -360,8 +360,9 @@ def list_note_recipients(note_id: str) -> dict[str, Any]:
 
 @_read_tool()
 def list_shared_notes() -> dict[str, Any]:
-    """List notes that have been shared with the caller by someone else
-    (received copies), most recently shared first."""
+    """List notes that have been shared with the caller by someone else,
+    read live from each owner's note, most recently shared first. `id` is
+    the share; `note_id` is the owner's note."""
     return _content_client().get("/shared")
 
 
